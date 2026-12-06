@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
-<title>眼鏡盤點掃描 v3</title>
+<title>眼鏡盤點掃描 v4</title>
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--card:#f1f1f1;--ok:#1a7f37;--bad:#c62828;--ac:#0a58ca}
 @media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#eee;--card:#262626;--ok:#4cc26b;--bad:#ff6b6b;--ac:#6ea8fe}}
@@ -18,7 +18,7 @@ input{font:inherit;padding:9px;width:62%;border:1px solid #888;border-radius:8px
 .n{font-weight:700;min-width:2em;text-align:right}
 small{opacity:.7}#bt{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:9;font-size:22px;padding:18px;margin:0;background:var(--ok);color:#fff}body{padding-bottom:180px}
 </style></head><body>
-<h1>眼鏡盤點掃描 <small>v3・一碼一支，重複不計</small></h1>
+<h1>眼鏡盤點掃描 <small>v4・一碼一支，重複不計</small></h1>
 <div id="vw"><video id="v" playsinline muted></video><div id="roi"></div></div>
 <div><button id="bs">開始掃描</button><button id="bp" class="g">停止</button><button id="bo" class="g">讀數字</button></div>
 <button id="bt">讀取</button>
@@ -61,7 +61,7 @@ function dbg(){const v=$('v');$('dbg').textContent=`畫面${v.videoWidth}×${v.v
 function got(t){dT=t;if(!armed)return;armed=false;busy=Date.now()+500;const p=parse(t);p.err?reject(p.err,p.code):accept(p.code,p.deg)}  // 按下「讀取」後，第一次成功解碼只計一次
 function onRead(res){dN++;if(res){dO++;const R=roiVid(),P=res.getResultPoints?res.getResultPoints():[];
  if(R&&P.length&&P.every(q=>q.getX()>=R.x&&q.getX()<=R.x+R.w&&q.getY()>=R.y&&q.getY()<=R.y+R.h))got(res.getText())}dbg()}
-function tick(){if(armed&&Date.now()>armEnd){armed=false;msg('未讀到，請對焦、讓 QR 放大後再按「讀取」','bad');beep(false)}
+function tick(){if(armed&&Date.now()>armEnd){armed=false;readDigits()}  // QR 讀不到時，自動改辨識印刷數字（仍需人工確認才計入）
  const v=$('v');if(!armed||!v.videoWidth||typeof jsQR==='undefined')return;
  const c=tick.c||(tick.c=document.createElement('canvas')),x=c.getContext('2d',{willReadFrequently:true});
  const R=roiVid();if(!R)return;c.width=Math.round(R.w);c.height=Math.round(R.h);x.drawImage(v,R.x,R.y,R.w,R.h,0,0,c.width,c.height);
@@ -90,7 +90,7 @@ async function readDigits(){  // QR 讀不到時：辨識綠框內印刷的 8 �
  }catch(e){msg('辨識失敗：'+esc(e.message||e),'bad')}finally{ocrBusy=false}}
 function ocrOk(){if(!ocrPend)return;const c=ocrPend;ocrPend=null;accept(c,'')}
 function ocrNo(){if(ocrPend){$('mi').value=ocrPend;ocrPend=null}msg('已把辨識結果放進下方輸入欄，請修正後按「加入」')}
-function trigger(){if(!running){msg('請先按「開始掃描」','bad');return}if(Date.now()<busy||armed)return;armed=true;armEnd=Date.now()+2000;msg('讀取中…')}
+function trigger(){if(!running){msg('請先按「開始掃描」','bad');return}if(Date.now()<busy||armed)return;armed=true;armEnd=Date.now()+1500;msg('讀取中…')}
 async function start(){
  if(typeof ZXing==='undefined'){msg('掃描函式庫載入失敗（需要網路），請改用手動輸入','bad');return}
  if(!window.isSecureContext||!navigator.mediaDevices){msg('需在 HTTPS 網址開啟才能使用相機','bad');return}
