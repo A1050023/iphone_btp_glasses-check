@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
-<title>眼鏡盤點掃描 v2</title>
+<title>眼鏡盤點掃描 v3</title>
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--card:#f1f1f1;--ok:#1a7f37;--bad:#c62828;--ac:#0a58ca}
 @media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#eee;--card:#262626;--ok:#4cc26b;--bad:#ff6b6b;--ac:#6ea8fe}}
@@ -18,9 +18,9 @@ input{font:inherit;padding:9px;width:62%;border:1px solid #888;border-radius:8px
 .n{font-weight:700;min-width:2em;text-align:right}
 small{opacity:.7}#bt{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:9;font-size:22px;padding:18px;margin:0;background:var(--ok);color:#fff}body{padding-bottom:180px}
 </style></head><body>
-<h1>眼鏡盤點掃描 <small>v2・一碼一支，重複不計</small></h1>
+<h1>眼鏡盤點掃描 <small>v3・一碼一支，重複不計</small></h1>
 <div id="vw"><video id="v" playsinline muted></video><div id="roi"></div></div>
-<div><button id="bs">開始掃描</button><button id="bp" class="g">停止</button></div>
+<div><button id="bs">開始掃描</button><button id="bp" class="g">停止</button><button id="bo" class="g">讀數字</button></div>
 <button id="bt">讀取</button>
 <div id="st">按「開始掃描」，將條碼對準鏡頭。</div>
 <div><input id="mi" placeholder="手動輸入料號" autocapitalize="characters" autocomplete="off"><button id="bm" class="g">加入</button></div>
@@ -29,6 +29,7 @@ small{opacity:.7}#bt{position:fixed;left:12px;right:12px;bottom:calc(76px + env(
 <div id="ls"></div>
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
 const KEY='inv_frames_v1',$=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -67,6 +68,28 @@ function tick(){if(armed&&Date.now()>armEnd){armed=false;msg('未讀到，請對
  const d=x.getImageData(0,0,c.width,c.height),r=jsQR(d.data,c.width,c.height,{inversionAttempts:'dontInvert'});jN++;
  if(r&&r.data){jO++;got(r.data)}dbg()}
 function loop(){try{tick()}catch(e){}tm=setTimeout(loop,60)}
+let ocrW=null,ocrPend=null,ocrBusy=false;
+async function readDigits(){  // QR 讀不到時：辨識綠框內印刷的 8 碼數字，需人工確認才計入
+ if(!running){msg('請先按「開始掃描」','bad');return}
+ if(typeof Tesseract==='undefined'){msg('文字辨識函式庫載入失敗（需要網路），請改用手動輸入','bad');return}
+ const R=roiVid();if(ocrBusy||!R)return;ocrBusy=true;msg('辨識數字中…（第一次需下載辨識資料，約數秒）');
+ try{
+  const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});
+  c.width=Math.round(R.w*1.5);c.height=Math.round(R.h*1.5);x.drawImage($('v'),R.x,R.y,R.w,R.h,0,0,c.width,c.height);
+  const d=x.getImageData(0,0,c.width,c.height),p=d.data,g=new Uint8Array(p.length/4);let lo=255,hi=0;
+  for(let i=0;i<g.length;i++){const v=.299*p[i*4]+.587*p[i*4+1]+.114*p[i*4+2];g[i]=v;if(v<lo)lo=v;if(v>hi)hi=v}
+  const k=255/Math.max(1,hi-lo);for(let i=0;i<g.length;i++){const v=Math.max(0,Math.min(255,(g[i]-lo)*k));p[i*4]=p[i*4+1]=p[i*4+2]=v}
+  x.putImageData(d,0,0);
+  if(!ocrW){ocrW=await Tesseract.createWorker('eng');await ocrW.setParameters({tessedit_char_whitelist:'0123456789$,. ',tessedit_pageseg_mode:'6'})}
+  const t=(await ocrW.recognize(c)).data.text,m=t.match(/\d{8}/g)||[],pm=t.match(/\$\s*([\d,.]{4,6})/);
+  if(!m.length){msg('未辨識到 8 碼數字，請對焦、讓標籤放大後再按「讀數字」','bad');beep(false);return}
+  if(new Set(m).size>1){msg('框內辨識到多組 8 碼數字：<br>'+m.map(esc).join('<br>')+'<br>請只讓一張標籤進入綠框','bad');beep(false);return}
+  const code=m[0],lp=pm?Number(pm[1].replace(/[,.]/g,'')):null,ep=priceOf(code);ocrPend=code;
+  const chk=lp===null?'（沒讀到標籤價格，無法交叉檢查）':(lp===ep?'✔ 標籤價格 '+lp+' 與第3碼推算一致':'⚠ 價格不符：標籤 '+lp+'、第3碼推算 '+(ep??'未知'));
+  msg(`文字辨識結果（請逐碼對照標籤）<br><b>${esc(code)}</b><br>${chk}<br><button onclick="ocrOk()">正確，計入</button><button class="g" onclick="ocrNo()">不對，改手動</button>`,lp!==null&&lp===ep?'':'bad');beep(true);
+ }catch(e){msg('辨識失敗：'+esc(e.message||e),'bad')}finally{ocrBusy=false}}
+function ocrOk(){if(!ocrPend)return;const c=ocrPend;ocrPend=null;accept(c,'')}
+function ocrNo(){if(ocrPend){$('mi').value=ocrPend;ocrPend=null}msg('已把辨識結果放進下方輸入欄，請修正後按「加入」')}
 function trigger(){if(!running){msg('請先按「開始掃描」','bad');return}if(Date.now()<busy||armed)return;armed=true;armEnd=Date.now()+2000;msg('讀取中…')}
 async function start(){
  if(typeof ZXing==='undefined'){msg('掃描函式庫載入失敗（需要網路），請改用手動輸入','bad');return}
@@ -79,7 +102,7 @@ async function start(){
  catch(e){$('vw').style.display='none';msg('無法開啟相機：'+(e.message||e),'bad')}}
 function stop(){running=false;armed=false;clearTimeout(tm);try{ctrl&&ctrl.stop()}catch(e){}try{reader&&reader.reset()}catch(e){}ctrl=null;$('vw').style.display='none'}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
-$('bs').onclick=start;$('bt').onclick=trigger;$('bp').onclick=()=>{stop();msg('已停止')};
+$('bs').onclick=start;$('bt').onclick=trigger;$('bo').onclick=readDigits;$('bp').onclick=()=>{stop();msg('已停止')};
 function manual(){const p=parse($('mi').value);if(!$('mi').value.trim())return;p.err?reject(p.err,p.code):accept(p.code,p.deg);$('mi').value=''}
 $('bm').onclick=manual;$('mi').onkeydown=e=>{if(e.key==='Enter')manual()};
 $('bu').onclick=()=>{const e=log.pop();if(e){save();render();msg(`已復原：${e.c}`)}};
