@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>眼鏡盤點掃描 v2</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--card:#f1f1f1;--ok:#1a7f37;--bad:#c62828;--ac:#0a58ca}
+@media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#eee;--card:#262626;--ok:#4cc26b;--bad:#ff6b6b;--ac:#6ea8fe}}
+body{margin:0;padding:12px;font:16px/1.4 -apple-system,"PingFang TC","Noto Sans TC",sans-serif;background:var(--bg);color:var(--fg)}
+*{box-sizing:border-box}html,body{max-width:100%;overflow-x:hidden}h1{font-size:18px;margin:0 0 8px}
+#vw{display:none;position:relative;width:100%;height:34vh;overflow:hidden;border-radius:8px;background:#000}video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}#roi{position:absolute;left:25%;top:10%;width:50%;height:80%;border:3px solid #4cc26b;border-radius:10px;box-shadow:0 0 0 999px rgba(0,0,0,.65);pointer-events:none}
+button{font:inherit;padding:10px 12px;margin:4px 4px 4px 0;border:0;border-radius:8px;background:var(--ac);color:#fff}
+button.g{background:var(--card);color:var(--fg)}
+#st{margin:8px 0;padding:10px;border-radius:8px;background:var(--card);border-left:6px solid var(--card);word-break:break-all}
+#st.ok{border-color:var(--ok)}#st.bad{border-color:var(--bad);color:var(--bad)}
+#st b{font-size:20px}
+input{font:inherit;padding:9px;width:62%;border:1px solid #888;border-radius:8px;background:var(--bg);color:var(--fg)}
+.row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--card);gap:8px;word-break:break-all}
+.n{font-weight:700;min-width:2em;text-align:right}
+small{opacity:.7}#bt{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:9;font-size:22px;padding:18px;margin:0;background:var(--ok);color:#fff}body{padding-bottom:180px}
+</style></head><body>
+<h1>眼鏡盤點掃描 <small>v2・一碼一支，重複不計</small></h1>
+<div id="vw"><video id="v" playsinline muted></video><div id="roi"></div></div>
+<div><button id="bs">開始掃描</button><button id="bp" class="g">停止</button></div>
+<button id="bt">讀取</button>
+<div id="st">按「開始掃描」，將條碼對準鏡頭。</div>
+<div><input id="mi" placeholder="手動輸入料號" autocapitalize="characters" autocomplete="off"><button id="bm" class="g">加入</button></div>
+<small id="dbg"></small><p id="sum"></p><div id="warn" style="color:var(--bad)"></div>
+<div><button id="bu" class="g">復原上一筆</button><button id="be">匯出清單</button><button id="bp2">匯出價格統計</button><button id="bc" class="g">清空</button></div>
+<div id="ls"></div>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script>
+const KEY='inv_frames_v1',$=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const priceOf=c=>/^\d{8}$/.test(c)&&c[2]!=='0'?Number(c[2])*1000+880:null;  // 使用者規則：第3碼 1→1880、2→2880、3→3880…
+const srt=a=>a.slice().sort((x,y)=>((priceOf(x.c)??1e9)-(priceOf(y.c)??1e9))||(x.c<y.c?-1:x.c>y.c?1:0));  // 先價格、再編號由小到大
+function parse(raw){const code=String(raw).trim();
+ if(!code)return{code,err:'內容為空'};
+ return /^\d{8}$/.test(code)?{code}:{code,deg:'⚠ 非 8 碼數字，請核對標籤'}}
+let log=[];try{log=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(log));$('warn').textContent=''}catch(e){$('warn').textContent='⚠ 無法自動儲存，請盡快匯出'}}
+function msg(h,k){const s=$('st');s.className=k||'';s.innerHTML=h}
+let ac=null;
+function beep(ok){if(!ac)return;try{const f=ok?[880]:[220,220];f.forEach((hz,i)=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=hz;o.connect(g);g.connect(ac.destination);g.gain.value=.15;const t=ac.currentTime+i*.18;o.start(t);o.stop(t+.12)})}catch(e){}}
+function render(){const g=new Map();let tot=0;
+ srt(log).forEach(e=>{const p=priceOf(e.c),k=p===null?'未知':p;tot+=p||0;(g.get(k)||g.set(k,[]).get(k)).push(e)});
+ $('sum').innerHTML=`合計 <b>${log.length}</b> 支・金額 <b>${tot.toLocaleString()}</b>`;
+ $('ls').innerHTML=[...g].map(([k,a])=>`<div class="row" style="background:var(--card);font-weight:700"><span>${k==='未知'?'價格未知':k}</span><span>${a.length} 支${k==='未知'?'':'・'+(k*a.length).toLocaleString()}</span></div>`+a.map(e=>`<div class="row"><span>${esc(e.c)}${e.w?' <small>⚠非8碼</small>':''}</span></div>`).join('')).join('')}
+function accept(code,warn){const k=log.findIndex(e=>e.c===code);
+ if(k>=0){msg(`⚠ 重複，未計入<br><b>${esc(code)}</b><br>此編號已是第 ${k+1} 筆`,'bad');beep(false);return}
+ log.push({c:code,t:Date.now(),w:warn?1:0});save();render();msg(`✔ 已計入 第 ${log.length} 支<br><b>${esc(code)}</b><br>價格 <b>${priceOf(code)??'未知（第3碼無法判斷）'}</b>${warn?'<br>'+warn:''}`,'ok');beep(true)}
+function reject(e,code){msg(`✖ ${e}<br><b>${esc(code)}</b>`,'bad');beep(false)}
+let reader=null,ctrl=null,pend=null,pc=0,locked=false,gap=0;
+let dN=0,dO=0,jN=0,jO=0,dT='',armed=false,armEnd=0,tm=null,busy=0,running=false;
+function roiVid(){const v=$('v'),b=$('vw').getBoundingClientRect(),W=v.videoWidth,H=v.videoHeight;if(!W||!b.width)return null;
+ const s=Math.max(b.width/W,b.height/H),ox=(W*s-b.width)/2,oy=(H*s-b.height)/2,f=(a,o)=>(a+o)/s;
+ const x0=Math.max(0,f(.25*b.width,ox)),y0=Math.max(0,f(.1*b.height,oy)),x1=Math.min(W,f(.75*b.width,ox)),y1=Math.min(H,f(.9*b.height,oy));
+ return{x:x0,y:y0,w:x1-x0,h:y1-y0}}  // 綠框在影像中的位置；只接受完整落在綠框內的條碼
+function dbg(){const v=$('v');$('dbg').textContent=`畫面${v.videoWidth}×${v.videoHeight}｜ZXing ${dO}/${dN}｜jsQR ${jO}/${jN}｜最後：${dT||'無'}`}
+function got(t){dT=t;if(!armed)return;armed=false;busy=Date.now()+500;const p=parse(t);p.err?reject(p.err,p.code):accept(p.code,p.deg)}  // 按下「讀取」後，第一次成功解碼只計一次
+function onRead(res){dN++;if(res){dO++;const R=roiVid(),P=res.getResultPoints?res.getResultPoints():[];
+ if(R&&P.length&&P.every(q=>q.getX()>=R.x&&q.getX()<=R.x+R.w&&q.getY()>=R.y&&q.getY()<=R.y+R.h))got(res.getText())}dbg()}
+function tick(){if(armed&&Date.now()>armEnd){armed=false;msg('未讀到，請對焦、讓 QR 放大後再按「讀取」','bad');beep(false)}
+ const v=$('v');if(!armed||!v.videoWidth||typeof jsQR==='undefined')return;
+ const c=tick.c||(tick.c=document.createElement('canvas')),x=c.getContext('2d',{willReadFrequently:true});
+ const R=roiVid();if(!R)return;c.width=Math.round(R.w);c.height=Math.round(R.h);x.drawImage(v,R.x,R.y,R.w,R.h,0,0,c.width,c.height);
+ const d=x.getImageData(0,0,c.width,c.height),r=jsQR(d.data,c.width,c.height,{inversionAttempts:'dontInvert'});jN++;
+ if(r&&r.data){jO++;got(r.data)}dbg()}
+function loop(){try{tick()}catch(e){}tm=setTimeout(loop,60)}
+function trigger(){if(!running){msg('請先按「開始掃描」','bad');return}if(Date.now()<busy||armed)return;armed=true;armEnd=Date.now()+2000;msg('讀取中…')}
+async function start(){
+ if(typeof ZXing==='undefined'){msg('掃描函式庫載入失敗（需要網路），請改用手動輸入','bad');return}
+ if(!window.isSecureContext||!navigator.mediaDevices){msg('需在 HTTPS 網址開啟才能使用相機','bad');return}
+ stop();ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume&&ac.resume();
+ const h=new Map(),F=ZXing.BarcodeFormat;
+ h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[F.QR_CODE,F.CODE_128]);h.set(ZXing.DecodeHintType.TRY_HARDER,true);
+ reader=new ZXing.BrowserMultiFormatReader(h,150);pend=null;pc=0;locked=false;gap=0;
+ try{$('vw').style.display='block';ctrl=await reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false},$('v'),onRead);running=true;msg('已就緒：把 QR 放進綠框、對焦後按「讀取」');clearTimeout(tm);loop()}
+ catch(e){$('vw').style.display='none';msg('無法開啟相機：'+(e.message||e),'bad')}}
+function stop(){running=false;armed=false;clearTimeout(tm);try{ctrl&&ctrl.stop()}catch(e){}try{reader&&reader.reset()}catch(e){}ctrl=null;$('vw').style.display='none'}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+$('bs').onclick=start;$('bt').onclick=trigger;$('bp').onclick=()=>{stop();msg('已停止')};
+function manual(){const p=parse($('mi').value);if(!$('mi').value.trim())return;p.err?reject(p.err,p.code):accept(p.code,p.deg);$('mi').value=''}
+$('bm').onclick=manual;$('mi').onkeydown=e=>{if(e.key==='Enter')manual()};
+$('bu').onclick=()=>{const e=log.pop();if(e){save();render();msg(`已復原：${e.c}`)}};
+$('bc').onclick=()=>{if(log.length&&confirm(`確定清空全部 ${log.length} 筆紀錄？（無法復原）`)){log=[];save();render();msg('已清空')}};
+const T=c=>'"=""'+c+'"""';  // 料號以文字格式匯出，避免 Excel 將 16 碼轉成科學記號而失真
+const pad=n=>String(n).padStart(2,'0');
+function fmt(t,s){const d=new Date(t);return s?`${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`:`${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`}
+function dl(name,text){const b=new Blob(['\ufeff'+text],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500)}
+$('be').onclick=()=>{if(!log.length)return;dl(`眼鏡盤點_${fmt(Date.now(),1)}.csv`,'價格,編號,掃描時間,備註\r\n'+srt(log).map(e=>`${priceOf(e.c)??'未知'},${T(e.c)},${fmt(e.t)},${e.w?'非8碼':''}`).join('\r\n'))};
+$('bp2').onclick=()=>{if(!log.length)return;const m=new Map();log.forEach(e=>{const k=priceOf(e.c)??'未知';m.set(k,(m.get(k)||0)+1)});
+ const rows=[...m].sort((a,b)=>(a[0]==='未知')-(b[0]==='未知')||a[0]-b[0]);let n=0,t=0;
+ const body=rows.map(([k,c])=>{const v=k==='未知'?0:k*c;n+=c;t+=v;return `${k},${c},${v}`});
+ dl(`眼鏡價格統計_${fmt(Date.now(),1)}.csv`,'價格,支數,小計\r\n'+body.join('\r\n')+`\r\n合計,${n},${t}`)};
+render();
+</script></body></html>
