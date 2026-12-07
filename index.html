@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
-<title>眼鏡盤點掃描 v7</title>
+<title>眼鏡盤點掃描 v8</title>
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--card:#f1f1f1;--ok:#1a7f37;--bad:#c62828;--ac:#0a58ca}
 @media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#eee;--card:#262626;--ok:#4cc26b;--bad:#ff6b6b;--ac:#6ea8fe}}
@@ -18,14 +18,14 @@ input{font:inherit;padding:9px;width:62%;border:1px solid #888;border-radius:8px
 .n{font-weight:700;min-width:2em;text-align:right}
 small{opacity:.7}#bt{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:9;font-size:22px;padding:18px;margin:0;background:var(--ok);color:#fff}body{padding-bottom:180px}
 </style></head><body>
-<h1>眼鏡盤點掃描 <small>v7・一碼一支，重複不計</small></h1>
+<h1>眼鏡盤點掃描 <small>v8・一碼一支，重複不計</small></h1>
 <div id="vw"><video id="v" playsinline muted></video><div id="roi"></div></div>
 <div><button id="bs">開始掃描</button><button id="bp" class="g">停止</button><button id="bo" class="g">讀數字</button></div>
 <button id="bt">讀取</button>
 <div id="st">按「開始掃描」，將條碼對準鏡頭。</div>
 <div><input id="mi" placeholder="手動輸入編號" inputmode="numeric" pattern="[0-9]*" autocomplete="off"><button id="bm" class="g">加入</button></div>
 <small id="dbg"></small><p id="sum"></p><div id="warn" style="color:var(--bad)"></div>
-<div><button id="bu" class="g">復原上一筆</button><button id="be">匯出清單</button><button id="bl">分享到 LINE</button><button id="bc" class="g">清空</button></div>
+<div style="display:flex;flex-wrap:nowrap;white-space:nowrap"><button id="be">匯出清單</button><button id="bl">分享到 LINE</button><button id="bc" class="g">清空</button></div>
 <div id="ls"></div>
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
@@ -44,7 +44,7 @@ function msg(h,k){const s=$('st');s.className=k||'';s.innerHTML=h}
 let ac=null;
 function beep(ok){if(!ac)return;try{const f=ok?[880]:[220,220];f.forEach((hz,i)=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=hz;o.connect(g);g.connect(ac.destination);g.gain.value=.15;const t=ac.currentTime+i*.18;o.start(t);o.stop(t+.12)})}catch(e){}}
 function render(){const g=new Map();let tot=0;
- srt(log).forEach(e=>{const p=priceOf(e.c),k=p===null?'未知':p;tot+=p||0;(g.get(k)||g.set(k,[]).get(k)).push(e)});
+ log.slice().reverse().forEach(e=>{const p=priceOf(e.c),k=p===null?'未知':p;tot+=p||0;(g.get(k)||g.set(k,[]).get(k)).push(e)});
  $('sum').innerHTML=`合計 <b>${log.length}</b> 支・金額 <b>${tot.toLocaleString()}</b>`;
  $('ls').innerHTML=[...g].map(([k,a])=>`<div class="row" style="background:var(--card);font-weight:700"><span>${k==='未知'?'價格未知':k}</span><span>${a.length} 支${k==='未知'?'':'・'+(k*a.length).toLocaleString()}</span></div>`+a.map(e=>`<div class="row"><span>${esc(e.c)}${e.w?' <small>⚠非8碼</small>':''}</span><button class="g del" data-c="${esc(e.c)}" style="margin:0;padding:6px 12px">刪除</button></div>`).join('')).join('')}
 function accept(code,warn){const k=log.findIndex(e=>e.c===code);
@@ -90,7 +90,7 @@ async function readDigits(mySeq){const sq=mySeq===undefined?++seq:mySeq;  // QR 
  }catch(e){msg('辨識失敗：'+esc(e.message||e),'bad')}finally{ocrBusy=false}}
 function ocrOk(){if(!ocrPend)return;const c=ocrPend;ocrPend=null;accept(c,'')}
 function ocrNo(){if(ocrPend){$('mi').value=ocrPend;ocrPend=null}msg('已把辨識結果放進下方輸入欄，請修正後按「加入」')}
-function trigger(){if(!running){msg('請先按「開始掃描」','bad');return}if(Date.now()<busy||armed)return;armed=true;armEnd=Date.now()+1500;msg('讀取中…');++seq;if(typeof Tesseract!=='undefined')readDigits(seq)}
+function trigger(){window.scrollTo({top:0,behavior:'smooth'});if(!running){msg('請先按「開始掃描」','bad');return}if(Date.now()<busy||armed)return;armed=true;armEnd=Date.now()+1500;msg('讀取中…');++seq;if(typeof Tesseract!=='undefined')readDigits(seq)}
 async function start(){
  if(typeof ZXing==='undefined'){msg('掃描函式庫載入失敗（需要網路），請改用手動輸入','bad');return}
  if(!window.isSecureContext||!navigator.mediaDevices){msg('需在 HTTPS 網址開啟才能使用相機','bad');return}
@@ -102,10 +102,9 @@ async function start(){
  catch(e){$('vw').style.display='none';msg('無法開啟相機：'+(e.message||e),'bad')}}
 function stop(){running=false;armed=false;clearTimeout(tm);try{ctrl&&ctrl.stop()}catch(e){}try{reader&&reader.reset()}catch(e){}ctrl=null;$('vw').style.display='none'}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
-$('bs').onclick=start;$('bt').onclick=trigger;$('bo').onclick=()=>readDigits();$('bp').onclick=()=>{stop();msg('已停止')};
-function manual(){const p=parse($('mi').value);if(!$('mi').value.trim())return;p.err?reject(p.err,p.code):accept(p.code,p.deg);$('mi').value=''}
-$('bm').onclick=manual;$('mi').onkeydown=e=>{if(e.key==='Enter')manual()};
-$('bu').onclick=()=>{const e=log.pop();if(e){save();render();msg(`已復原：${e.c}`)}};
+$('bs').onclick=start;$('bt').onclick=trigger;$('bo').onclick=()=>{window.scrollTo({top:0,behavior:'smooth'});readDigits()};$('bp').onclick=()=>{stop();msg('已停止')};
+function manual(){const p=parse($('mi').value);if(!$('mi').value.trim())return;p.err?reject(p.err,p.code):accept(p.code,p.deg);$('mi').value='';$('mi').focus()}
+$('bm').onclick=manual;$('bm').addEventListener('mousedown',e=>e.preventDefault());$('mi').onkeydown=e=>{if(e.key==='Enter')manual()};
 $('bc').onclick=()=>{if(log.length&&confirm(`確定清空全部 ${log.length} 筆紀錄？（無法復原）`)){log=[];save();render();msg('已清空')}};
 const T=c=>'"=""'+c+'"""';  // 料號以文字格式匯出，避免 Excel 將 16 碼轉成科學記號而失真
 const pad=n=>String(n).padStart(2,'0');
